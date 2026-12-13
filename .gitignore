@@ -1,0 +1,23 @@
+# Python
+backend/venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Database (created locally; run `python seed.py` for demo data)
+backend/instance/
+*.db
+
+# Node / Vite
+node_modules/
+frontend/dist/
+
+# Environment and OS files
+.env
+.DS_Store
+.vscode/
+.idea/
+
+REVIEW.md
+PROJECT_STATUS.md
+docs/MVP_NOTES.md
