@@ -45,6 +45,9 @@ def test_register_invalid_input(client):
     res = client.post("/api/auth/register", json={
         "username": "bob", "email": "not-an-email", "password": "password123"})
     assert res.status_code == 400
+    res = client.post("/api/auth/register", json={
+        "username": "bob", "email": "b" * 120 + "@example.com", "password": "password123"})
+    assert res.status_code == 400                                       # email too long
     res = client.post("/api/auth/register", data="not json", content_type="text/plain")
     assert res.status_code == 400
 

@@ -45,7 +45,8 @@ def register():
         return jsonify({
             "error": "Username must be 3-30 characters: letters, numbers, or underscores."
         }), 400
-    if not EMAIL_PATTERN.match(email):
+    # 120 matches the email column size in models.py.
+    if not EMAIL_PATTERN.match(email) or len(email) > 120:
         return jsonify({"error": "Please enter a valid email address."}), 400
     if (
         not isinstance(password, str)

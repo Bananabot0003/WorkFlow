@@ -198,7 +198,7 @@ def test_invalid_project_ids_return_400_not_500(client):
     register(client)
     pid = make_project(client).get_json()["id"]
     tid = make_task(client, pid).get_json()["id"]
-    huge = 10**25  # too big for SQLite's 64-bit integers
+    huge = 10**25  # too big for any database integer
 
     for bad in [{}, [pid], True, False, 1.5, -1, 0, "abc", "²", huge, None]:
         res = make_task(client, bad)
@@ -249,3 +249,22 @@ def test_today_dashboard_only_shows_own_data(app):
     assert [t["title"] for t in data["due_today"]] == ["bob-now"]
     assert [p["name"] for p in data["active_projects"]] == ["Bob project"]
     assert "alice" not in str(data).lower()
+
+
+def test_very_long_id_in_filter_returns_400(client):
+    register(client)
+    # Thousands of digits used to crash the server inside int().
+    assert client.get("/api/tasks?project_id=" + "9" * 5000).status_code == 400
+
+
+def test_ids_too_big_for_postgresql_are_rejected(client):
+    # PostgreSQL IDs are 32-bit, so 2**31 can't exist (and must not reach
+    # the database, where it would cause an "integer out of range" error).
+    register(client)
+    pid = make_project(client).get_json()["id"]
+    too_big = 2**31
+    assert client.get(f"/api/projects/{too_big}").status_code == 404
+    assert client.get(f"/api/tasks/{too_big}").status_code == 404
+    assert client.get(f"/api/tasks?project_id={too_big}").status_code == 400
+    assert make_task(client, too_big).status_code == 400
+    assert make_task(client, pid).status_code == 201

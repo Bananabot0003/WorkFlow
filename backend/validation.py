@@ -37,8 +37,9 @@ def clean_choice(value, field, choices):
     return value, None
 
 
-# SQLite stores integers in 64 bits; anything larger can't be a real ID.
-MAX_ID = 2**63 - 1
+# The largest ID a database row can have. PostgreSQL stores these IDs as
+# 32-bit integers, and asking it about a bigger number causes an error.
+MAX_ID = 2**31 - 1
 
 
 def is_valid_id(value):
@@ -51,9 +52,11 @@ def parse_id(value):
 
     Accepts 3 or "3". Returns None for anything else: booleans (True would
     otherwise count as 1), decimals, lists, objects, non-ASCII digits like
-    "²", and numbers too large for SQLite.
+    "²", and numbers too large for the database.
     """
-    if isinstance(value, str) and value.isascii() and value.isdigit():
+    # MAX_ID has 10 digits. Longer strings are rejected before int(), so
+    # huge inputs can't crash the server.
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 10:
         value = int(value)
     return value if is_valid_id(value) else None
 
