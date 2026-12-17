@@ -39,14 +39,24 @@ def load_secret_key(instance_path):
         return f.read().strip()
 
 
+def get_database_url(instance_path):
+    """Return the database the app should use.
+
+    If the DATABASE_URL environment variable is set (for example to a
+    PostgreSQL database), use it. Otherwise use the SQLite file
+    backend/instance/workflow.db, so no setup is needed.
+    """
+    database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        return database_url
+    return "sqlite:///" + os.path.join(instance_path, "workflow.db")
+
+
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
 
-    # The SQLite file lives in backend/instance/workflow.db.
     os.makedirs(app.instance_path, exist_ok=True)
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + os.path.join(
-        app.instance_path, "workflow.db"
-    )
+    app.config["SQLALCHEMY_DATABASE_URI"] = get_database_url(app.instance_path)
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 

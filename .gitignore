@@ -14,6 +14,7 @@ frontend/dist/
 
 # Environment and OS files
 .env
+.env.*
 .DS_Store
 .vscode/
 .idea/

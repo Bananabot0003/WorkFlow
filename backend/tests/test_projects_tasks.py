@@ -268,3 +268,37 @@ def test_ids_too_big_for_postgresql_are_rejected(client):
     assert client.get(f"/api/tasks?project_id={too_big}").status_code == 400
     assert make_task(client, too_big).status_code == 400
     assert make_task(client, pid).status_code == 201
+
+
+def test_database_url_setting(monkeypatch, tmp_path):
+    from app import get_database_url
+
+    # Without DATABASE_URL: the SQLite file in the instance folder.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert get_database_url("/some/folder") == "sqlite:////some/folder/workflow.db"
+
+    # With DATABASE_URL: that database is used instead.
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost/workflow")
+    assert get_database_url("/some/folder") == "postgresql://user:pw@localhost/workflow"
+
+    # And create_app really connects to it (a temporary SQLite file here).
+    db_file = tmp_path / "from_env.db"
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///" + str(db_file))
+    create_app({"TESTING": True, "SECRET_KEY": "x"})
+    assert db_file.exists()  # tables were created in that database
+
+
+def test_test_database_safeguard(tmp_path):
+    from conftest import check_test_database
+
+    # A name without "test" is refused.
+    assert "does not contain 'test'" in check_test_database(
+        "sqlite:///" + str(tmp_path / "workflow.db"))
+
+    # An empty test database is accepted.
+    test_db = "sqlite:///" + str(tmp_path / "workflow_test.db")
+    assert check_test_database(test_db) is None
+
+    # A test database that already has WorkFlow tables is refused.
+    create_app({"TESTING": True, "SECRET_KEY": "x", "SQLALCHEMY_DATABASE_URI": test_db})
+    assert "already has WorkFlow tables" in check_test_database(test_db)
