@@ -3,6 +3,7 @@ from flask import Blueprint, jsonify, request
 
 from auth import current_user_id, login_required
 from models import PRIORITIES, TASK_STATUSES, Project, Task, db
+from pagination import get_page_args, paginate
 from validation import (
     clean_choice, clean_date, clean_text, get_json_body, is_valid_id, parse_id,
 )
@@ -74,9 +75,13 @@ def apply_task_fields(task, data, is_new):
 @tasks_bp.get("")
 @login_required
 def list_tasks():
+    page, per_page, error = get_page_args()
+    if error:
+        return jsonify({"error": error}), 400
+
     query = user_tasks_query()
 
-    # Optional filters: /api/tasks?project_id=3&status=todo
+    # Optional filters: /api/tasks?project_id=3&status=todo&page=2
     project_id = request.args.get("project_id")
     if project_id:
         project_id = parse_id(project_id)
@@ -92,10 +97,17 @@ def list_tasks():
 
     # Unfinished tasks first. Within each group: soonest due date first,
     # tasks without a due date last.
-    tasks = query.order_by(
+    query = query.order_by(
         Task.status == "done", Task.due_date.is_(None), Task.due_date, Task.id
-    ).all()
-    return jsonify([t.to_dict() for t in tasks])
+    )
+    tasks, total, pages = paginate(query, page, per_page)
+    return jsonify({
+        "tasks": [t.to_dict() for t in tasks],
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": pages,
+    })
 
 
 @tasks_bp.post("")

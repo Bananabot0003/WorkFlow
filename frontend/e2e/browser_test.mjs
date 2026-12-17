@@ -4,8 +4,8 @@
 // (npm run dev), and demo data loaded (python seed.py).
 // Run:  npm run test:e2e        (from the frontend folder)
 //
-// It creates an account named testerNNNNNN each run. Reset the database
-// afterwards if you want to remove those accounts (see README).
+// It creates an account named testerNNNNNN each run, so run it against a
+// separate test database (see "Tests" in the README).
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -195,7 +195,7 @@ await check('Edit project status', async () => {
   await page.locator('li', { hasText: 'E2E Project' }).getByRole('link', { name: 'Edit' }).click()
   await page.selectOption('select[name=status]', 'on_hold')
   await page.click('button[type=submit]')
-  await page.waitForURL('**/projects')
+  await page.waitForURL('**/projects?page=1')
   await page.locator('li', { hasText: 'E2E Project' }).getByText('On hold').waitFor()
 })
 
@@ -204,6 +204,103 @@ await check('Delete project removes it and its tasks', async () => {
   await page.getByText("You don't have any projects yet").waitFor()
   await page.click('nav >> text=Tasks')
   await page.getByText('No tasks yet.').waitFor()
+})
+
+// Create records quickly through the API (using the logged-in session).
+async function apiRequest(method, path, body) {
+  return page.evaluate(async ([method, path, body]) => {
+    const res = await fetch('/api' + path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    return { status: res.status, data: await res.json() }
+  }, [method, path, body])
+}
+const rowCount = (selector) => page.locator(selector).count()
+
+await check('Pagination: Tasks page shows 10 per page with Previous/Next', async () => {
+  // 2 projects with tasks + 10 empty projects = 12 projects; 22 tasks.
+  const a = (await apiRequest('POST', '/projects', { name: 'Paging A' })).data.id
+  const b = (await apiRequest('POST', '/projects', { name: 'Paging B' })).data.id
+  for (let n = 1; n <= 18; n++) {
+    const day = String(n).padStart(2, '0')
+    await apiRequest('POST', '/tasks', {
+      project_id: a, title: `A task ${day}`, due_date: `2031-01-${day}`, status: n <= 15 ? 'todo' : 'done',
+    })
+  }
+  for (let n = 1; n <= 4; n++) await apiRequest('POST', '/tasks', { project_id: b, title: `B task ${n}` })
+  for (let n = 1; n <= 10; n++) await apiRequest('POST', '/projects', { name: `Zeta ${String(n).padStart(2, '0')}` })
+
+  await page.goto(BASE + '/tasks')
+  await page.getByText('Page 1 of 3 · 22 tasks').waitFor()
+  assert((await rowCount('.task-row')) === 10, 'expected 10 tasks on page 1')
+  assert(await page.getByRole('button', { name: '← Previous' }).isDisabled(), 'Previous should be disabled on page 1')
+  await page.getByRole('button', { name: 'Next →' }).click()
+  await page.getByText('Page 2 of 3 · 22 tasks').waitFor()
+  assert(page.url().includes('page=2'), 'page number not in URL')
+  await page.getByRole('button', { name: 'Next →' }).click()
+  await page.getByText('Page 3 of 3 · 22 tasks').waitFor()
+  assert((await rowCount('.task-row')) === 2, 'expected 2 tasks on the last page')
+  assert(await page.getByRole('button', { name: 'Next →' }).isDisabled(), 'Next should be disabled on the last page')
+  await page.getByRole('button', { name: '← Previous' }).click()
+  await page.getByText('Page 2 of 3 · 22 tasks').waitFor()
+})
+
+await check('Pagination: filters kept between pages, page 1 when filters change', async () => {
+  await page.selectOption('.filters label:has-text("Status") select', 'todo')
+  await page.getByText('Page 1 of 2 · 19 tasks').waitFor()
+  assert(!page.url().includes('page='), 'changing a filter should go back to page 1')
+  await page.getByRole('button', { name: 'Next →' }).click()
+  await page.getByText('Page 2 of 2 · 19 tasks').waitFor()
+  assert(page.url().includes('status=todo') && page.url().includes('page=2'), 'filter lost when changing page')
+  await page.selectOption('.filters label:has-text("Project") select', { label: 'Paging A' })
+  await page.getByText('Page 1 of 2 · 15 tasks').waitFor()
+  await page.getByRole('button', { name: 'Next →' }).click()
+  await page.getByText('Page 2 of 2 · 15 tasks').waitFor()
+  assert((await rowCount('.task-row')) === 5, 'expected 5 tasks on page 2')
+  const titles = await page.locator('.task-title').allTextContents()
+  assert(titles.every((t) => t.startsWith('A task')), 'a task from another project was shown')
+})
+
+await check('Pagination: project menus list every project', async () => {
+  await page.goto(BASE + '/tasks/new')
+  await page.locator('select[name=project_id] option', { hasText: 'Zeta 10' }).waitFor({ state: 'attached' })
+  const formOptions = await rowCount('select[name=project_id] option')
+  assert(formOptions === 12, `task form should offer all 12 projects, got ${formOptions}`)
+  await page.goto(BASE + '/tasks')
+  await page.locator('.filters option', { hasText: 'Zeta 10' }).waitFor({ state: 'attached' })
+  const filterOptions = await rowCount('.filters label:has-text("Project") option')
+  assert(filterOptions === 13, `filter should offer all 12 projects + "All", got ${filterOptions}`)
+})
+
+await check('Pagination: Projects page, and deleting the last item on a page', async () => {
+  await page.goto(BASE + '/projects')
+  await page.getByText('Page 1 of 2 · 12 projects').waitFor()
+  assert((await rowCount('.project-row')) === 10, 'expected 10 projects on page 1')
+  await page.getByRole('button', { name: 'Next →' }).click()
+  await page.getByText('Page 2 of 2 · 12 projects').waitFor()
+  for (const name of ['Zeta 09', 'Zeta 10']) {
+    await page.locator('li', { hasText: name }).getByRole('button', { name: 'Delete' }).click()
+    await page.locator('li', { hasText: name }).waitFor({ state: 'detached' })
+  }
+  // Page 2 is now empty, so the app moves back to page 1.
+  await page.waitForURL('**/projects?page=1')
+  await page.locator('.project-row', { hasText: 'Paging A' }).waitFor()
+  assert((await rowCount('.project-row')) === 10, 'expected 10 projects')
+  assert((await rowCount('.pagination')) === 0, 'one page should not show page buttons')
+})
+
+await check('Pagination: invalid values rejected with a clear message', async () => {
+  let res = await apiRequest('GET', '/tasks?per_page=500')
+  assert(res.status === 400 && res.data.error.includes('per_page'), 'per_page=500 should be rejected')
+  res = await apiRequest('GET', '/projects?page=-1')
+  assert(res.status === 400 && res.data.error.includes('page'), 'page=-1 should be rejected')
+  res = await apiRequest('GET', '/tasks?page=99')
+  assert(res.status === 200 && res.data.tasks.length === 0 && res.data.total === 22, 'page past the end should be empty')
+  // Clean up the paging test data.
+  const projects = await apiRequest('GET', '/projects?per_page=50')
+  for (const project of projects.data.projects) await apiRequest('DELETE', `/projects/${project.id}`)
 })
 
 await check('Nonexistent project shows error, not crash', async () => {
@@ -244,6 +341,8 @@ await check('Demo user cannot see the test user data, and vice versa', async () 
   await page.locator('.project-row', { hasText: 'Community Garden Website' }).waitFor()
   assert(!(await page.content()).includes('E2E Project'), 'test user data visible to demo')
   assert((await page.locator('.project-row').count()) === 3, 'demo should have exactly 3 projects, got ' + (await page.locator('.project-row').count()))
+  await page.click('nav >> text=Tasks')
+  await page.getByText('Page 1 of 2 · 12 tasks').waitFor()
 })
 
 // Screenshots: desktop then mobile.

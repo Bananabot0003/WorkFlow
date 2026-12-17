@@ -13,7 +13,8 @@ export default function TaskFormPage() {
   const [searchParams] = useSearchParams()
   const returnTo = location.state?.from || '/tasks'
 
-  const { data: projects, error: projectsError } = useApi('/projects')
+  // All of the user's projects (id and name) for the Project menu.
+  const { data: projects, error: projectsError } = useApi('/projects/options')
   const [form, setForm] = useState({
     title: '',
     project_id: searchParams.get('project') || '',

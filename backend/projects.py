@@ -3,9 +3,18 @@ from flask import Blueprint, jsonify, request
 
 from auth import current_user_id, login_required
 from models import PRIORITIES, PROJECT_STATUSES, Project, db
+from pagination import get_page_args, paginate
 from validation import clean_choice, clean_date, clean_text, get_json_body, is_valid_id
 
 projects_bp = Blueprint("projects", __name__, url_prefix="/api/projects")
+
+
+def user_projects_query():
+    """The logged-in user's projects, sorted by name (then id, so the
+    order never changes between pages)."""
+    return Project.query.filter_by(user_id=current_user_id()).order_by(
+        db.func.lower(Project.name), Project.id
+    )
 
 
 def find_user_project(project_id):
@@ -58,12 +67,27 @@ def apply_project_fields(project, data, is_new):
 @projects_bp.get("")
 @login_required
 def list_projects():
-    projects = (
-        Project.query.filter_by(user_id=current_user_id())
-        .order_by(Project.name)
-        .all()
-    )
-    return jsonify([p.to_dict() for p in projects])
+    page, per_page, error = get_page_args()
+    if error:
+        return jsonify({"error": error}), 400
+
+    projects, total, pages = paginate(user_projects_query(), page, per_page)
+    return jsonify({
+        "projects": [p.to_dict() for p in projects],
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": pages,
+    })
+
+
+@projects_bp.get("/options")
+@login_required
+def project_options():
+    """Every project's id and name, for drop-down menus. Not paginated,
+    because a menu has to offer all of the user's projects."""
+    projects = user_projects_query().all()
+    return jsonify([{"id": p.id, "name": p.name} for p in projects])
 
 
 @projects_bp.post("")

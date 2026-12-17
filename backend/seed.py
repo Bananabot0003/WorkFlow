@@ -51,9 +51,12 @@ def seed():
         Task(title="Practice problem set", priority="medium", due_date=days(2)),
         Task(title="Make flash cards", priority="low", due_date=days(-5), status="done",
              completion_date=days(-4)),
+        Task(title="Schedule study group session", priority="medium", due_date=days(5)),
+        Task(title="Take practice exam", priority="high", due_date=days(8)),
     ]
     move.tasks = [
         Task(title="Order boxes", priority="medium", due_date=days(20)),
+        Task(title="Return library books", priority="low", due_date=days(25)),
     ]
 
     db.session.add(user)

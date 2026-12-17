@@ -17,7 +17,7 @@ def test_project_crud(client):
     assert res.get_json()["name"] == "Garden v2"
     assert res.get_json()["priority"] == "high"  # unchanged fields kept
 
-    assert len(client.get("/api/projects").get_json()) == 1
+    assert len(client.get("/api/projects").get_json()["projects"]) == 1
     assert client.delete(f"/api/projects/{project['id']}").status_code == 200
     assert client.get(f"/api/projects/{project['id']}").status_code == 404
 
@@ -68,7 +68,7 @@ def test_task_invalid_input(client):
     assert make_task(client, pid, due_date="tomorrow").status_code == 400
     assert make_task(client, 9999).status_code == 400  # project doesn't exist
     assert client.post("/api/tasks", json={"title": "No project"}).status_code == 400
-    assert client.get("/api/tasks").get_json() == []  # nothing half-saved
+    assert client.get("/api/tasks").get_json()["tasks"] == []  # nothing half-saved
 
 
 def test_progress_and_cascade_delete(client):
@@ -87,7 +87,7 @@ def test_progress_and_cascade_delete(client):
     assert len(project["tasks"]) == 4
 
     client.delete(f"/api/projects/{pid}")
-    assert client.get("/api/tasks").get_json() == []
+    assert client.get("/api/tasks").get_json()["tasks"] == []
 
 
 def test_filter_tasks(client):
@@ -98,9 +98,9 @@ def test_filter_tasks(client):
     make_task(client, p1)
     make_task(client, p2)
 
-    assert len(client.get(f"/api/tasks?project_id={p1}").get_json()) == 2
-    assert len(client.get("/api/tasks?status=done").get_json()) == 1
-    assert len(client.get(f"/api/tasks?project_id={p1}&status=todo").get_json()) == 1
+    assert len(client.get(f"/api/tasks?project_id={p1}").get_json()["tasks"]) == 2
+    assert len(client.get("/api/tasks?status=done").get_json()["tasks"]) == 1
+    assert len(client.get(f"/api/tasks?project_id={p1}&status=todo").get_json()["tasks"]) == 1
     assert client.get("/api/tasks?status=bogus").status_code == 400
     assert client.get("/api/tasks?project_id=abc").status_code == 400
 
@@ -115,15 +115,15 @@ def test_user_data_isolation(app):
     tid = make_task(alice, pid).get_json()["id"]
 
     # Bob can't see, list, edit, or delete Alice's data.
-    assert bob.get("/api/projects").get_json() == []
-    assert bob.get("/api/tasks").get_json() == []
+    assert bob.get("/api/projects").get_json()["projects"] == []
+    assert bob.get("/api/tasks").get_json()["tasks"] == []
     assert bob.get(f"/api/projects/{pid}").status_code == 404
     assert bob.put(f"/api/projects/{pid}", json={"name": "hacked"}).status_code == 404
     assert bob.delete(f"/api/projects/{pid}").status_code == 404
     assert bob.get(f"/api/tasks/{tid}").status_code == 404
     assert bob.put(f"/api/tasks/{tid}", json={"title": "hacked"}).status_code == 404
     assert bob.delete(f"/api/tasks/{tid}").status_code == 404
-    assert bob.get(f"/api/tasks?project_id={pid}").get_json() == []
+    assert bob.get(f"/api/tasks?project_id={pid}").get_json()["tasks"] == []
 
     # Bob can't add a task to Alice's project or move his task into it.
     assert make_task(bob, pid).status_code == 400
@@ -169,9 +169,9 @@ def test_data_persists_after_restart(db_path):
                        "SQLALCHEMY_DATABASE_URI": "sqlite:///" + db_path})
     c2 = app2.test_client()
     c2.post("/api/auth/login", json={"username": "alice", "password": "password123"})
-    projects = c2.get("/api/projects").get_json()
+    projects = c2.get("/api/projects").get_json()["projects"]
     assert projects[0]["name"] == "Survives"
-    assert c2.get("/api/tasks").get_json()[0]["title"] == "Still here"
+    assert c2.get("/api/tasks").get_json()["tasks"][0]["title"] == "Still here"
 
 
 def test_unknown_route_returns_json(client):
@@ -187,7 +187,7 @@ def test_task_list_order(client):
     make_task(client, pid, title="no date")
     make_task(client, pid, title="later", due_date="2030-03-01")
     make_task(client, pid, title="sooner", due_date="2030-02-01")
-    titles = [t["title"] for t in client.get("/api/tasks").get_json()]
+    titles = [t["title"] for t in client.get("/api/tasks").get_json()["tasks"]]
     assert titles == ["sooner", "later", "no date", "finished"]
     project = client.get(f"/api/projects/{pid}").get_json()
     assert [t["title"] for t in project["tasks"]] == titles
